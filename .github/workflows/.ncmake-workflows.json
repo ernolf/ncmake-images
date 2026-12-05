@@ -9,6 +9,11 @@
     "sha": "0a5957bffde5b7b2e4d33f6dae5f75c982ee93e6",
     "source": "ncmake"
   },
+  "github-changes.yml": {
+    "hash": "6a30cd6947df8731d23d20406c9075f3cfa3e0a327af9eb4025f6527d8d1f980",
+    "sha": "50f68fc316743e9402873508f938c2c833d99bc4",
+    "source": "ncmake"
+  },
   "lint-containerfiles.yml": {
     "hash": "d6b20207296b460185d228673da078a0297edcc95c28785ae2def455f734e86a",
     "sha": "4a266ff8701dd57ea3cf8dbe8b11e88179d6638a",
