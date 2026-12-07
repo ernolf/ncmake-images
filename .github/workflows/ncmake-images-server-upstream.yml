@@ -1,0 +1,157 @@
+# SPDX-FileCopyrightText: 2026 [ernolf] Raphael Gradenwitz <raphael.gradenwitz@googlemail.com>
+# SPDX-License-Identifier: MIT
+#
+# Keeps the PHP extensions and the php.ini values of server/Containerfile in step
+# with the official image, nextcloud/docker, through a pull request.
+# https://github.com/ernolf/ncmake-images
+#
+# The job reads Dockerfile-debian.template of nextcloud/docker, from which
+# update.sh of that repository writes the Dockerfile of every major without
+# touching either part: the extensions are the arguments of docker-php-ext-install
+# and docker-php-ext-enable, the php.ini values the echo 'key=value' lines, with
+# the PHP_* values of its ENV lines filled in. It writes them into ARG extensions
+# and the ncmake.ini block of server/Containerfile, together with what the server
+# carries beyond the official image, OWN_EXTENSIONS and OWN_INI below.
+#
+# When that changes the file, a pull request carries the change and shows the
+# diff; when it does not, there is none, and an open one is closed. An extension
+# nextcloud/docker no longer installs is removed in the pull request as well: if
+# the server should keep it, it belongs in OWN_EXTENSIONS, and the next run closes
+# the pull request. Merging it rebuilds every server image, since
+# server/Containerfile is one of their inputs.
+#
+# The pull request comes from the GitHub App of the workflow updater: unlike the
+# default token, its token starts the checks of the pull request, and its commits
+# are signed.
+
+name: Server upstream
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  push:
+    branches: [main]
+    paths:
+      - server/Containerfile
+      - .github/workflows/ncmake-images-server-upstream.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-upstream
+  cancel-in-progress: true
+
+env:
+  UPSTREAM: nextcloud/docker
+  TEMPLATE: Dockerfile-debian.template
+  # inotify, soap and yaml are declared by apps and carried by ncmake-php too.
+  # nextcloud/docker does not name mbstring, which every base image up to php:8.5
+  # has; php:8.6 dropped it. pcov of ARG test_extensions is not compared.
+  OWN_EXTENSIONS: inotify mbstring soap yaml
+  # pcov is installed for test runs and stays off unless a run switches it on.
+  OWN_INI: pcov.enabled=0
+
+jobs:
+  compare:
+    name: Compare server/Containerfile with nextcloud/docker
+    if: github.repository == 'ernolf/ncmake-images'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the extensions and php.ini values of nextcloud/docker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          up="$RUNNER_TEMP/$TEMPLATE"
+          # The newest commit of the template, so that the pull request links the
+          # file it was compared with.
+          sha=$(gh api "repos/$UPSTREAM/commits?path=$TEMPLATE&per_page=1" --jq '.[0].sha')
+          [ -n "$sha" ] || { echo "::error::No commit of $TEMPLATE in $UPSTREAM"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -o "$up" "https://raw.githubusercontent.com/$UPSTREAM/$sha/$TEMPLATE"
+
+          # One argument per line, up to the line that ends the command.
+          exts=$(awk '/docker-php-ext-(install|enable)/ { on = 1; next } on && /^[ \t]*;/ { on = 0 } on { print $1 }' "$up")
+          [ -n "$exts" ] || { echo "::error::No docker-php-ext-install or docker-php-ext-enable in $TEMPLATE"; exit 1; }
+          if grep -vqx '[a-z0-9_]*' <<< "$exts"; then
+            echo "::error::$TEMPLATE names an extension that is not a plain name:"
+            printf '%s\n' "$exts"
+            exit 1
+          fi
+          list=$( { printf '%s\n' "$exts"; printf '%s\n' "$OWN_EXTENSIONS" | tr ' ' '\n'; } | sort -u | paste -sd ' ' -)
+
+          ini=$(sed -n "s/^[[:space:]]*echo '\([a-z0-9_.]*=[^']*\)'.*/\1/p" "$up")
+          [ -n "$ini" ] || { echo "::error::No php.ini value in $TEMPLATE"; exit 1; }
+          while read -r var; do
+            ini=$(printf '%s\n' "$ini" | sed "s|\${${var%%=*}}|${var#*=}|g")
+          done < <(awk '$1 == "ENV" && $2 ~ /^PHP_/ { sub(/^ENV[ \t]+/, ""); sub(/[ \t=]+/, "="); print }' "$up")
+          # A value the double quotes of the Containerfile would change, or an ENV
+          # value that was not filled in, stops the job instead of reaching the image.
+          if grep -vqx '[a-z0-9_.]*=[A-Za-z0-9_.]*' <<< "$ini"; then
+            echo "::error::$TEMPLATE has a php.ini value this job does not take over:"
+            printf '%s\n' "$ini"
+            exit 1
+          fi
+          { printf '%s\n' "$ini"; printf '%s\n' "$OWN_INI" | tr ' ' '\n'; } > "$RUNNER_TEMP/ini"
+
+          sed -i "s/^ARG extensions=\".*\"\$/ARG extensions=\"$list\"/" server/Containerfile
+          grep -qx "ARG extensions=\"$list\"" server/Containerfile || { echo "::error::No ARG extensions with a default in server/Containerfile"; exit 1; }
+          # The block that writes ncmake.ini, from its first echo "key=value" line to
+          # the redirection into the file, written anew line by line.
+          awk -v ini="$RUNNER_TEMP/ini" '
+            !done && /^ && \{ echo "[a-z0-9_.]*=/ {
+              block = 1
+              while ((getline line < ini) > 0) printf "%s echo \"%s\"; \\\n", (n++ ? "     " : " && {"), line
+              next
+            }
+            block && /^    \} > "\$PHP_INI_DIR\/conf\.d\/ncmake\.ini"/ { block = 0; done = 1 }
+            !block
+            END { exit !done }
+          ' server/Containerfile > "$RUNNER_TEMP/Containerfile" || { echo "::error::No ncmake.ini block in server/Containerfile"; exit 1; }
+          cat "$RUNNER_TEMP/Containerfile" > server/Containerfile
+
+          {
+            echo "Opened by ncmake-images-server-upstream.yml."
+            echo
+            echo "server/Containerfile takes the extensions and the php.ini values of [$TEMPLATE](https://github.com/$UPSTREAM/blob/$sha/$TEMPLATE) of $UPSTREAM, together with OWN_EXTENSIONS and OWN_INI of the workflow:"
+            echo
+            echo "~~~diff"
+            git --no-pager diff server/Containerfile
+            echo "~~~"
+            echo
+            echo "An extension nextcloud/docker no longer installs is removed here as well. If the server should keep it, add it to OWN_EXTENSIONS in .ncmake/workflows/ncmake-images-server-upstream.yml instead; the next run closes this pull request."
+            echo
+            echo "Merging rebuilds every server image, since server/Containerfile is one of their inputs."
+          } > "$RUNNER_TEMP/body.md"
+          git --no-pager diff --stat server/Containerfile
+
+      - name: Create app token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.NCMAKE_UPDATER_CLIENT_ID }}
+          private-key: ${{ secrets.NCMAKE_UPDATER_PRIVATE_KEY }}
+          # Without these the token carries every permission of the app.
+          permission-contents: write # push the branch
+          permission-pull-requests: write # open, update or close the pull request
+          permission-metadata: read
+
+      # Without a difference to main no pull request opens, and an open one is
+      # closed by deleting its branch.
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
+          signoff: true
+          branch: ncmake/build/server-upstream
+          delete-branch: true
+          add-paths: server/Containerfile
+          title: 'build(server): follow the PHP setup of nextcloud/docker'
+          commit-message: 'build(server): follow the PHP setup of nextcloud/docker'
+          body-path: ${{ runner.temp }}/body.md
