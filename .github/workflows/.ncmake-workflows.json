@@ -54,6 +54,11 @@
     "sha": "aaccfbe9a74ff9b3265f53e17059cc3b8fb89ca1",
     "source": "local"
   },
+  "ncmake-images-server-upstream.yml": {
+    "hash": "07458fca240df89ff2e1afe1959f14fd469edc3e6cc24480d0dfa73d08e811ae",
+    "sha": "ced6467706da0db3ef3d5eaa23a706d41eda2944",
+    "source": "local"
+  },
   "ncmake-images-server.yml": {
     "hash": "5f0f1da4467dfb3278aff932728f11ff2c150991279242165c5714fc95dfadff",
     "sha": "f608f95a175c12e94a5de7360f9456eb4ebb6166",

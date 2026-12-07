@@ -1,0 +1,4 @@
+{
+    "name": "ncmake-images Server upstream",
+    "description": "Open a pull request when the PHP extensions or php.ini values of nextcloud/docker differ from those of server/Containerfile"
+}
