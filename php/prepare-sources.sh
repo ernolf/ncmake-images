@@ -29,8 +29,11 @@ for dir in "$patches"/*/; do
   sha=${line##* }
   x="$work/$e"
   mkdir -p "$x"
-  curl -fsSL --retry 3 -o "$x.tar.gz" "$url" && printf '%s  %s\n' "$sha" "$x.tar.gz" | sha256sum -c --quiet \
-    || { echo "::error::${dir}source: $url could not be fetched or does not match its sha256"; exit 1; }
+  if ! curl -fsSL --retry 3 -o "$x.tar.gz" "$url" \
+    || ! printf '%s  %s\n' "$sha" "$x.tar.gz" | sha256sum -c --quiet; then
+    echo "::error::${dir}source: $url could not be fetched or does not match its sha256"
+    exit 1
+  fi
   tar -xzf "$x.tar.gz" -C "$x"
   top=$(find "$x" -mindepth 1 -maxdepth 1 -type d)
   if [ -z "$top" ] || [ "$(printf '%s\n' "$top" | wc -l)" -ne 1 ]; then
