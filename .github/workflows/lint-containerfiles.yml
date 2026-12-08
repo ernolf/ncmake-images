@@ -4,14 +4,27 @@
 # Generic Containerfile linter: hadolint over every tracked Containerfile and
 # Dockerfile. https://github.com/ernolf/ncmake
 #
-# A file qualifies by its name: Containerfile or Dockerfile, alone or with a
-# suffix or prefix such as Dockerfile.dev or app.Containerfile. hadolint also
-# runs shellcheck on every RUN. It reads the repository's .hadolint.yaml or
-# .hadolint.yml when there is one and uses its defaults otherwise. The image is
-# pinned by digest, so a run lints with exactly the hadolint named here.
+# The job runs make lint-containerfiles of the ncmake lint module, the same
+# target a maintainer runs locally, so both give the same result: the files it
+# collects and the hadolint version, which data/tools.json of ncmake names, live
+# in that module only. hadolint is the binary of its GitHub release, checked
+# against its digest. The ncmake bootstrap is fetched into the runner's temp
+# directory, so the repository needs none of its own. Only the step that fetches
+# the ncmake modules sees a token.
 #
-# A repository without Containerfiles passes instead of failing, so the
-# workflow can be installed anywhere without becoming a permanent red cross.
+# A file qualifies by its name: Containerfile or Dockerfile, alone or with a
+# suffix or prefix such as Dockerfile.dev or app.Containerfile. Tracked
+# node_modules/ and vendor/ trees and the REUSE sidecar of a Containerfile are
+# not linted. hadolint also runs shellcheck on every RUN. It reads the
+# repository's .hadolint.yaml or .hadolint.yml when there is one and uses its
+# defaults otherwise.
+#
+# A finding at or above hadolint's failure threshold fails the job; the
+# threshold is info unless the configuration sets failure-threshold. A
+# repository without Containerfiles passes instead of failing, so the workflow
+# can be installed anywhere without becoming a permanent red cross. The job
+# keeps the name hadolint, which a branch protection names as its required
+# check. The report goes to the job summary.
 
 name: Lint Containerfiles
 
@@ -28,7 +41,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  HADOLINT_IMAGE: ghcr.io/hadolint/hadolint:v2.15.1-debian@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27
+  NCMAKE_BOOTSTRAP: https://raw.githubusercontent.com/ernolf/ncmake/main/bootstrap/GNUmakefile
 
 jobs:
   hadolint:
@@ -40,45 +53,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Collect Containerfiles
-        id: collect
+      - name: Fetch ncmake
+        env:
+          # make dev-init lists the ncmake modules through the GitHub API, which
+          # answers an anonymous call from a shared hosted runner with 403 every
+          # so often.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          list="$RUNNER_TEMP/container-files"
-          : > "$list"
-          # Tracked files only: a checkout carries nothing else worth linting,
-          # and git handles names with spaces through the NUL separator. A
-          # tracked dependency tree is not this repository's code, and the
-          # REUSE sidecar of a Containerfile is not one itself.
-          while IFS= read -r -d '' f; do
-            test -f "$f" || continue
-            case "$f" in
-              node_modules/* | */node_modules/* | vendor/* | */vendor/* | *.license) continue ;;
-            esac
-            case "${f##*/}" in
-              Containerfile | Dockerfile | Containerfile.* | Dockerfile.* | *.Containerfile | *.Dockerfile | *.containerfile | *.dockerfile)
-                printf '%s\n' "$f" >> "$list"
-                ;;
-            esac
-          done < <(git ls-files -z)
-          count="$(wc -l < "$list")"
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          echo "Containerfiles found: $count"
-          cat "$list"
+          # curl's own retry, on the terms of the retry script of ncmake, which
+          # is not there yet: 30 tries, 10 seconds apart, whatever failed.
+          curl -fsSL --retry 29 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/ncmake-bootstrap.mk" "$NCMAKE_BOOTSTRAP"
+          make -f "$RUNNER_TEMP/ncmake-bootstrap.mk" --no-print-directory dev-init
 
-      - name: Run hadolint
-        if: steps.collect.outputs.count != '0'
+      - name: Run make lint-containerfiles
         run: |
-          for f in .hadolint.yaml .hadolint.yml; do
-            if test -f "$f"; then
-              echo "Using the repository configuration $f"
-              break
-            fi
-          done
-          # hadolint looks for its configuration in the working directory, so
-          # the checkout is mounted there; -d '\n' keeps names with spaces intact.
-          xargs -r -d '\n' -a "$RUNNER_TEMP/container-files" \
-            docker run --rm -v "$PWD:/work:ro" -w /work "$HADOLINT_IMAGE" /bin/hadolint
-
-      - name: Nothing to check
-        if: steps.collect.outputs.count == '0'
-        run: echo "No Containerfiles in this repository; nothing to check."
+          out="$RUNNER_TEMP/lint-containerfiles.txt"
+          rc=0
+          make -f "$RUNNER_TEMP/ncmake-bootstrap.mk" --no-print-directory lint-containerfiles > "$out" || rc=$?
+          cat "$out"
+          {
+            echo '## lint-containerfiles'
+            echo
+            echo '```text'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if test "$rc" != 0; then
+            echo "::error::make lint-containerfiles failed: a hadolint finding at or above its failure threshold, or a run that could not be carried out."
+            exit 1
+          fi
