@@ -17,8 +17,8 @@
 # master-php<minor>, the highest one included, so that an app whose
 # <php max-version> is below the highest runs on the PHP it declares.
 #
-# On a PHP minor ahead of PECL, an extension of the server with a directory in
-# php/patches/<minor> is compiled from its patched source, prepared by
+# On a PHP minor ahead of the extension releases, an extension of the server with a
+# directory in php/patches/<minor> is compiled from its patched source, prepared by
 # php/prepare-sources.sh, which the label ncmake.patched names; that covers pcov,
 # which ncmake-php does not carry. An extension the label ncmake.missing of
 # ncmake-php:<minor> names is left out, and the server image carries that label too.

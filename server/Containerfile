@@ -20,9 +20,10 @@
 # (nextcloud/docker), with inotify, soap and yaml, which apps declare beyond it and
 # ncmake-php carries too. install-php-extensions compiles them and removes the
 # build packages again. The build fails when an extension does not load or PHP
-# prints a startup warning. On a PHP ahead of PECL, an extension with a directory
-# in php/patches/<minor> is compiled from its patched source, and one that
-# ncmake-php:<minor> lacks is left out; ncmake-images-server.yml passes both.
+# prints a startup warning. On a PHP ahead of the extension releases, an extension
+# with a directory in php/patches/<minor> is compiled from its patched source, and
+# one that ncmake-php:<minor> lacks is left out; ncmake-images-server.yml passes
+# both.
 #
 # The profiler app (nextcloud/profiler) of the same major is in custom_apps and not
 # enabled, so a plain install test runs without debug mode and a profiling run only
@@ -40,17 +41,22 @@
 
 ARG base
 
-# install-php-extensions comes from the image of its release, pinned by tag and
-# digest so that a build runs a reviewed version and Dependabot can update it. It is
-# bind-mounted into the RUN instead of copied, so it never becomes a layer of the
+# install-php-extensions (mlocati/install-php-extensions, the successor of
+# docker-php-extension-installer) comes from the image of its release, pinned by tag
+# and digest so that a build runs a reviewed version and Dependabot can update it. It
+# takes an extension from the PHP source, from Packagist, where PIE finds it, or from
+# PECL, and compiles it with phpize itself: php:8.6 no longer ships pear and pecl. It
+# is bind-mounted into the RUN instead of copied, so it never becomes a layer of the
 # image.
-FROM ghcr.io/mlocati/php-extension-installer:2.13.3@sha256:edda5f9d936fba9b495bdc96ecd19cc8fda7c2574f85db4574795644ae57b456 AS installer
+FROM ghcr.io/mlocati/install-php-extensions:0.12.1@sha256:79562e25a7ee275cbd6f9f6e67ac7402a922613d62eeb042fddfb8bef40a1646 AS installer
 
-# The source directories of the extensions whose PECL release does not build on the
-# PHP of the base image yet, as in php/Containerfile. An extension with a directory
-# here is compiled from it instead of from PECL. The stage is empty;
+# The source directories of the extensions whose release does not build on the PHP
+# of the base image yet, as in php/Containerfile. An extension with a directory here
+# is compiled from it instead of from its release. The stage is empty;
 # ncmake-images-server.yml replaces it with the build context sources, which it
-# prepares from php/patches/<minor> for the PHP minor of the base image.
+# prepares from php/patches/<minor> for the PHP minor of the base image. The
+# installer compiles in the source directory, so the mount is writable; what it
+# writes there is discarded with the RUN.
 FROM scratch AS sources
 
 FROM $base
@@ -67,7 +73,7 @@ ARG image_formats="SVG PDF HEIC AVIF WEBP"
 # The single quotes keep $argv and $f for PHP.
 # hadolint ignore=SC2016
 RUN --mount=type=bind,from=installer,source=/usr/bin/install-php-extensions,target=/usr/local/bin/install-php-extensions \
-    --mount=type=bind,from=sources,target=/usr/src/ncmake \
+    --mount=type=bind,from=sources,target=/usr/src/ncmake,rw \
     for e in $extensions $test_extensions; do php -m | grep -qix "$e" && continue; if [ -d "/usr/src/ncmake/$e" ]; then set -- "$@" "/usr/src/ncmake/$e"; else set -- "$@" "$e"; fi; done \
  && { [ -z "$*" ] || install-php-extensions "$@"; } \
  && for e in $extensions $test_extensions; do php -m | grep -qix "$e" || { echo "$e does not load" >&2; exit 1; }; done \

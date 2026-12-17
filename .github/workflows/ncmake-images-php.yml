@@ -25,14 +25,14 @@
 # builds every minor.
 #
 # When the build fails, the extensions of the Containerfile are installed one by
-# one on the base image, each from its PECL release first and, when that fails,
+# one on the base image, each from its release first and, when that fails,
 # from the source that php/patches/<minor>/<extension> names, with the patches of
 # that directory. A patch is written against one PHP minor and serves only that
 # one; another minor needs other patches or none. The image is built again, those
 # extensions from their patched source, which the label ncmake.patched names, and
 # without those that do not build or do not load on that PHP either way, which the
 # label ncmake.missing names. A directory of php/patches/<minor> whose extension
-# builds from its PECL release on that minor again is no longer needed. One open issue assigned to the repository owner collects the
+# builds from its release on that minor again is no longer needed. One open issue assigned to the repository owner collects the
 # missing extensions, the directories no longer needed and every minor that could
 # not be published at all. Only the last fails the run.
 
@@ -192,12 +192,12 @@ jobs:
             ncmake.php=${{ matrix.php }}
             org.opencontainers.image.source=https://github.com/ernolf/ncmake-images
 
-      # A new PHP is mostly ahead of the PECL extensions too. Each extension is
+      # A new PHP is mostly ahead of the extension releases too. Each extension is
       # installed on its own, as the Containerfile skips one the base image already
       # loads, which names the ones that do not build. One that builds can still
       # miss a library it links against, so each must also load. The list is the
       # default of ARG extensions in php/Containerfile, the installer comes from the
-      # image of its installer stage. The PECL release comes first, so the run
+      # image of its installer stage. The release comes first, so the run
       # notices when it builds again; only when it fails, the patched source of
       # php/patches/<minor>/<extension> follows, of this minor only, which
       # php/prepare-sources.sh prepares.
@@ -226,7 +226,9 @@ jobs:
               php -m | grep -qix "$e" && continue
               if install-php-extensions "$e" >/dev/null 2>&1 && php -m 2>/dev/null | grep -qix "$e"; then
                 [ ! -d "/usr/src/ncmake/$e" ] || echo "obsolete $e"
-              elif [ -d "/usr/src/ncmake/$e" ] && install-php-extensions "/usr/src/ncmake/$e" >/dev/null 2>&1 && php -m 2>/dev/null | grep -qix "$e"; then
+              # The installer compiles in the source directory; the mount stays read-only
+              # for the build that takes the sources over, so it works on a copy.
+              elif [ -d "/usr/src/ncmake/$e" ] && cp -R "/usr/src/ncmake/$e" "/tmp/$e" && install-php-extensions "/tmp/$e" >/dev/null 2>&1 && php -m 2>/dev/null | grep -qix "$e"; then
                 echo "patched $e"
               else
                 echo "missing $e"
@@ -237,7 +239,7 @@ jobs:
           patched=$(printf '%s\n' "$result" | sed -n 's/^patched //p' | tr '\n' ' ')
           obsolete=$(printf '%s\n' "$result" | sed -n 's/^obsolete //p' | tr '\n' ' ')
           if [ -z "$missing$patched" ]; then
-            echo "::error::PHP $PHP: every extension builds and loads from its PECL release on its own, so the build failed in another step; its log above names it"
+            echo "::error::PHP $PHP: every extension builds and loads from its release on its own, so the build failed in another step; its log above names it"
             exit 1
           fi
           # The build context sources holds the patched source of exactly the
@@ -289,7 +291,7 @@ jobs:
       # One open issue collects what needs a look, as gh-stats-measure.yml does for
       # the app versions without a result: a minor that could not be published, the
       # extensions an image lacks, and the directories of php/patches/<minor> no
-      # longer needed because the PECL release of their extension builds and loads
+      # longer needed because the release of their extension builds and loads
       # on that minor again,
       # every directory when the build with every extension succeeded, otherwise
       # those the probe names. What the issue already names is not reported again,
@@ -355,8 +357,8 @@ jobs:
           for e in $obsolete; do
             key="\`php/patches/$MINOR/$e/\` is no longer needed"
             case "$known" in *"$key"*) continue ;; esac
-            echo "::notice::PHP $PHP: the PECL release of $e builds and loads on it, so php/patches/$MINOR/$e is no longer needed"
-            lines="$lines- $key: the PECL release of \`$e\` builds and loads on PHP $PHP"$'\n'
+            echo "::notice::PHP $PHP: the release of $e builds and loads on it, so php/patches/$MINOR/$e is no longer needed"
+            lines="$lines- $key: the release of \`$e\` builds and loads on PHP $PHP"$'\n'
           done
           [ -n "$lines" ] || exit 0
           body="$RUNNER_TEMP/issue.md"

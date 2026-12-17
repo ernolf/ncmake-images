@@ -50,8 +50,8 @@
     "source": "local"
   },
   "ncmake-images-php.yml": {
-    "hash": "a54a3305e7a40e0e84bc2eb8d79f0c0b3a9702e78e24765da7e29e1bff3d9c07",
-    "sha": "aaccfbe9a74ff9b3265f53e17059cc3b8fb89ca1",
+    "hash": "6af202a8b04fbfefaaf253c96bc48e9dd6480c5d737c7b0b3aeee4928f71d18e",
+    "sha": "8dfe6530a055085bc2af89eb33364d0949fb42f3",
     "source": "local"
   },
   "ncmake-images-server-upstream.yml": {
@@ -60,8 +60,8 @@
     "source": "local"
   },
   "ncmake-images-server.yml": {
-    "hash": "5f0f1da4467dfb3278aff932728f11ff2c150991279242165c5714fc95dfadff",
-    "sha": "f608f95a175c12e94a5de7360f9456eb4ebb6166",
+    "hash": "3ec3e305ef8abe642d62bcb09b086ec1b71b9026db49d7b03da43ef6606064af",
+    "sha": "ec832613f488fce913afa7596c85cd1e05e3d3bf",
     "source": "local"
   },
   "reuse.yml": {
