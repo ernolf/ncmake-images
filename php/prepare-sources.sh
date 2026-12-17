@@ -47,9 +47,5 @@ for dir in "$patches"/*/; do
     [ -f "$p" ] || continue
     patch -d "$top" -p1 --forward --quiet < "$p" || { echo "::error::$p does not apply to $url"; exit 1; }
   done
-  # The package.xml of a PECL release records the md5sum of every file, and pecl
-  # refuses a file that a patch changed. The sha256 of the tarball and the
-  # reviewed patches already pin the source.
-  [ ! -f "$top/package.xml" ] || sed -i 's/ md5sum="[0-9a-f]*"//' "$top/package.xml"
   mv "$top" "$dest/$e"
 done
